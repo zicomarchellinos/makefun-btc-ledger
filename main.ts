@@ -18,6 +18,9 @@
 //     assets can be held at once without an insufficient-BTC rejection.
 //   - EXIT (sell 100%) when the fast EMA falls back to within the 0.6% gap of the
 //     slow EMA, or the close falls 4% below the peak close since entry (trailing stop).
+//     After an exit the asset is not re-entered for 24 steps (6 h): a stop or a
+//     cross-down that reverses at once is usually noise, and re-entering it
+//     immediately pays the 0.3% fee twice for the same whipsaw.
 //   - No new buys in the last 8 steps: an order decided there fills at the next open
 //     and the final sale would pay a second 0.3% fee for almost no holding time.
 //   - The bot mirrors the ledger itself (BTC balance, quantities, pending orders,
@@ -33,7 +36,7 @@
 // reversal, which keeps drawdowns shallow (~2% on practice) while still catching
 // multi-day moves. It was checked on the practice window and on 27 synthetic
 // windows (inverted returns, both halves, 24 block-bootstraps): practice score
-// 1.0264 BTC, synthetic median 0.989, 10th percentile 0.956, worst 0.944.
+// 1.0264 BTC, synthetic median 0.991, 10th percentile 0.960, worst 0.945.
 //
 // Run by the grader as `node main.ts` (Node 22 runs this erasable TypeScript as is).
 
@@ -48,6 +51,7 @@ const BUY_PCT = 34; // percent of total holdings per asset entry
 const TRAIL_NUM = 96n; // exit when close < peak * 96/100 (4% trailing stop)
 const TRAIL_DEN = 100n;
 const NO_BUY_LAST = 8; // no new buys in the last 8 steps of the 288-step window
+const COOLDOWN = 24; // steps to wait before re-entering an asset after selling it
 const TOTAL_STEPS = 288;
 const HOLD = '{"action":"hold"}';
 
@@ -67,6 +71,7 @@ interface AssetState {
   latest: bigint; // latest close, pBTC per unit
   pending: Pending | null;
   peak: bigint; // highest close since entry (0 when flat)
+  lastSellStep: number; // step index of the last sell decision (-999: never sold)
 }
 
 const afterFee = (x: bigint): bigint => (x * 9970n) / 10000n;
@@ -80,7 +85,7 @@ let lastT = -1;
 function stateFor(asset: string): AssetState {
   let s = assets.get(asset);
   if (s === undefined) {
-    s = { logCloses: [], emaFast: 0, emaSlow: 0, qty: 0n, latest: 0n, pending: null, peak: 0n };
+    s = { logCloses: [], emaFast: 0, emaSlow: 0, qty: 0n, latest: 0n, pending: null, peak: 0n, lastSellStep: -999 };
     assets.set(asset, s);
   }
   return s;
@@ -171,7 +176,8 @@ function decide(line: string): string {
 
   if (!held && !pendingBuy) {
     const momentumOk = closes.length > MOM_N && logClose > closes[closes.length - 1 - MOM_N]!;
-    if (up && momentumOk && stepIndex < TOTAL_STEPS - NO_BUY_LAST) {
+    const cooledDown = stepIndex - s.lastSellStep >= COOLDOWN;
+    if (up && momentumOk && cooledDown && stepIndex < TOTAL_STEPS - NO_BUY_LAST) {
       const e = equity();
       const reserved = [...assets.values()].reduce(
         (sum, a) => (a.pending !== null && a.pending.side === 'buy' ? sum + a.pending.amount : sum),
@@ -196,11 +202,12 @@ function decide(line: string): string {
     const trailed = s.peak > 0n && closeB * TRAIL_DEN < s.peak * TRAIL_NUM;
     if (!up || trailed) {
       const e = equity();
-      const want = (e * 100n) / 100n; // sell 100% of holdings: the whole position
+      const want = e; // sell 100% of holdings: the whole position
       let q = (want * PBTC) / closeB;
       if (q > s.qty) q = s.qty;
       if (q > 0n) {
         s.pending = { side: 'sell', amount: q, t: tN };
+        s.lastSellStep = stepIndex;
         return '{"action":"sell","pct":100}';
       }
     }

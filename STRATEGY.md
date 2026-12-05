@@ -34,7 +34,10 @@ avoid drawdowns first and to catch multi-day trends second:
 3. **Exit on a real reversal, or on a trailing stop.** Sell 100% when the fast
    EMA falls back to within the 0.6% gap of the slow EMA, or when the close
    falls 4% below the highest close since entry. The trailing stop caps the loss
-   on any single position before it can dent the equity curve.
+   on any single position before it can dent the equity curve. After an exit the
+   asset is not re-entered for 24 steps (6 h): a stop or cross-down that reverses
+   at once is usually noise, and re-entering immediately pays the 0.3% fee twice
+   for the same whipsaw.
 4. **No new buys in the last 8 steps.** A buy there fills at the next open and
    the final sale pays a second 0.3% fee for almost no holding time.
 5. **The bot mirrors the ledger.** It never sees its balance, so it tracks its
@@ -58,7 +61,7 @@ windows (the practice returns inverted, both halves, 24 block-bootstraps):
 | EMA 8/32, 50% | 1.065 | 1.037 | 2.7% | 0.965 | 0.878 | 0.878 |
 | EMA 12/48, 34% | 1.037 | 0.995 | 4.0% | 0.977 | 0.913 | 0.893 |
 | EMA 16/64, 34% + 0.6% gap | 1.052 | 1.032 | 1.9% | 0.984 | 0.950 | 0.962 |
-| **EMA 24/96, 34% + 0.6% gap + 16-step momentum (this bot)** | **1.047** | **1.026** | **1.9%** | **0.989** | **0.956** | **0.958** |
+| **EMA 24/96, 34% + 0.6% gap + 16-step momentum + 24-step re-entry cooldown (this bot)** | **1.047** | **1.026** | **1.9%** | **0.991** | **0.960** | **0.973** |
 
 Fast momentum whipsaws in 15-minute noise and pays the 0.3% fee dozens of
 times. Slower EMAs trade rarely (5 fills on practice) and keep drawdowns
